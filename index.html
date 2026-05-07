@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>We BRIIZE 全球巡演纪念互动网站</title>
+
+    <!-- 引入Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <!-- 引入OrbitControls用于地球交互 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            font-family: 'Arial', 'Microsoft YaHei', sans-serif;
+            background: #f0f0f0;
+        }
+
+        /* 半色调网点纹理背景 */
+        .halftone-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background:
+                radial-gradient(circle at 25% 25%, #333 1px, transparent 1px),
+                radial-gradient(circle at 75% 75%, #333 1px, transparent 1px);
+            background-size: 20px 20px;
+            background-color: #f5f5f5;
+            opacity: 0.1;
+            z-index: -1;
+        }
+
+        /* 加载动画样式 */
+        #loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(45deg, #FFD700, #007ACC);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: opacity 0.8s ease-out;
+        }
+
+        .loading-progress {
+            width: 300px;
+            height: 20px;
+            border: 3px solid #000;
+            border-radius: 10px;
+            background: #fff;
+            margin-bottom: 20px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .loading-progress-fill {
+            height: 100%;
+            background: #FFD700;
+            width: 0%;
+            transition: width 0.3s ease;
+            position: relative;
+        }
+
+        .loading-progress-fill::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 10px;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5));
+            animation: shimmer 1s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { transform: translateX(-10px); }
+            100% { transform: translateX(10px); }
+        }
+
+        .loading-text {
+            font-size: 18px;
+            font-weight: bold;
+            color: #000;
+            margin-bottom: 10px;
+        }
+
+        .city-scroll {
+            font-size: 14px;
+            color: #333;
+            white-space: nowrap;
+            overflow: hidden;
+            animation: scroll-text 10s linear infinite;
+        }
+
+        @keyframes scroll-text {
+            0% { transform: translateX(100%); }
+            100% { transform: translateX(-100%); }
+        }
+
+        /* 主界面样式 */
+        #main-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: none;
+        }
+
+        /* 标题样式 */
+        .main-title {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 48px;
+            font-weight: bold;
+            color: #000;
+            text-shadow: 3px 3px 0px #FFD700, 6px 6px 0px #007ACC;
+            z-index: 100;
+            font-family: 'Impact', 'Arial Black', sans-serif;
+        }
+
+        /* 进度面板 */
+        .progress-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            border: 3px solid #000;
+            border-radius: 15px;
+            padding: 15px;
+            z-index: 100;
+            font-weight: bold;
+        }
+
+        /* 操作提示 */
+        .control-hint {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            border: 2px solid #000;
+            border-radius: 10px;
+            padding: 10px;
+            font-size: 14px;
+            z-index: 100;
+        }
+
+        /* 栗子样式 */
+        .chestnut {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: #8B4513;
+            border-radius: 50%;
+            border: 2px solid #000;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            z-index: 50;
+        }
+
+        .chestnut:hover {
+            transform: scale(1.1) translateY(-2px);
+            box-shadow: 0 0 10px #FFD700;
+        }
+
+        .chestnut::before {
+            content: '';
+            position: absolute;
+            top: -5px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 15px;
+            height: 10px;
+            background: #654321;
+            border-radius: 50% 50% 0 0;
+        }
+
+        /* 城市地标样式 */
+        .city-marker {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: #FFD700;
+            border: 3px solid #000;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            z-index: 60;
+        }
+
+        .city-marker.unlocked {
+            opacity: 1;
+            box-shadow: 0 0 15px #FFD700;
+        }
+
+        .city-marker.locked {
+            opacity: 0.2;
+            background: #999;
+            cursor: default;
+        }
+
+        .city-marker:hover.unlocked {
+            transform: scale(1.3);
+            box-shadow: 0 0 20px #FFD700, 0 0 30px #007ACC;
+        }
+
+        /* 解锁提示 */
+        .unlock-notification {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #fff;
+            border: 5px solid #000;
+            border-radius: 20px;
+            padding: 30px;
+            text-align: center;
+            z-index: 1000;
+            display: none;
+        }
+
+        .unlock-notification h2 {
+            font-size: 36px;
+            color: #000;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 0px #FFD700;
+        }
+
+        /* 城市详情页 */
+        #city-detail {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(245, 245, 245, 0.95);
+            z-index: 200;
+            display: none;
+            overflow-y: auto;
+        }
+
+        .detail-header {
+            display: flex;
+            align-items: center;
+            padding: 20px;
+            border-bottom: 3px solid #000;
+        }
+
+        .back-button {
+            background: #FFD700;
+            border: 3px solid #000;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-right: 20px;
+        }
+
+        .detail-content {
+            padding: 20px;
+        }
+
+        .photo-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+
+        .photo-item {
+            border: 5px solid #000;
+            border-radius: 10px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+
+        .photo-item:hover {
+            transform: scale(1.05);
+        }
+
+        .photo-item img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+        }
+
+        /* 隐藏便签弹窗 */
+        .note-popup {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #FFD700;
+            border: 3px solid #000;
+            border-radius: 15px;
+            padding: 20px;
+            z-index: 1000;
+            display: none;
+            max-width: 300px;
+            text-align: center;
+        }
+
+        .note-popup p {
+            font-size: 16px;
+            line-height: 1.4;
+            margin-bottom: 15px;
+        }
+
+        .note-popup button {
+            background: #000;
+            color: #FFD700;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <!-- 半色调网点背景 -->
+    <div class="halftone-bg"></div>
+
+    <!-- 加载屏幕 -->
+    <div id="loading-screen">
+        <div class="loading-text">We BRIIZE Loading...</div>
+        <div class="loading-progress">
+            <div class="loading-progress-fill" id="loading-progress-fill"></div>
+        </div>
+        <div class="city-scroll" id="city-scroll">
+            SEOUL → TOKYO → LOS ANGELES → HONG KONG → TAIPEI → MANILA → SINGAPORE → BANGKOK → JAKARTA → SEOUL FINALE → ...
+        </div>
+    </div>
+
+    <!-- 主界面 -->
+    <div id="main-container">
+        <div class="main-title">We BRIIZE</div>
+
+        <div class="progress-panel">
+            <div>栗子收集: <span id="chestnut-count">0</span></div>
+            <div>城市解锁: <span id="city-count">1</span>/34</div>
+        </div>
+
+        <div class="control-hint">
+            拖拽旋转地球 | 点击栗子收集 | 点击地标查看巡演记忆
+        </div>
+
+        <!-- Three.js 地球容器 -->
+        <div id="earth-container"></div>
+    </div>
+
+    <!-- 解锁通知 -->
+    <div class="unlock-notification" id="unlock-notification">
+        <h2>城市解锁成功！</h2>
+        <p id="unlock-city-name"></p>
+    </div>
+
+    <!-- 隐藏便签弹窗 -->
+    <div class="note-popup" id="note-popup">
+        <p id="note-content"></p>
+        <button onclick="closeNotePopup()">关闭</button>
+    </div>
+
+    <!-- 城市详情页 -->
+    <div id="city-detail">
+        <div class="detail-header">
+            <button class="back-button" onclick="backToMain()">←</button>
+            <h1 id="detail-city-name"></h1>
+        </div>
+        <div class="detail-content">
+            <div id="detail-info"></div>
+            <div class="photo-grid" id="photo-grid"></div>
+            <div id="detail-text"></div>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let chestnutCount = 0;
+        let unlockedCities = 1; // 首尔初始解锁
+        let gameState = {
+            chestnuts: 0,
+            unlockedCities: [0] // 城市索引，0为首尔
+        };
+
+        // 巡演城市数据（按解锁顺序）
+        const cities = [
+            // 2024年 RIIZING DAY
+            { name: '韩国首尔', lat: 37.5665, lng: 126.9780, year: '2024', event: 'RIIZING DAY 首站' },
+            { name: '日本东京', lat: 35.6762, lng: 139.6503, year: '2024', event: 'RIIZING DAY' },
+            { name: '美国洛杉矶', lat: 34.0522, lng: -118.2437, year: '2024', event: 'RIIZING DAY' },
+            { name: '中国香港', lat: 22.3193, lng: 114.1694, year: '2024', event: 'RIIZING DAY' },
+            { name: '中国台北', lat: 25.0330, lng: 121.5654, year: '2024', event: 'RIIZING DAY' },
+            { name: '菲律宾马尼拉', lat: 14.5995, lng: 120.9842, year: '2024', event: 'RIIZING DAY' },
+            { name: '新加坡', lat: 1.3521, lng: 103.8198, year: '2024', event: 'RIIZING DAY' },
+            { name: '泰国曼谷', lat: 13.7563, lng: 100.5018, year: '2024', event: 'RIIZING DAY' },
+            { name: '印度尼西亚雅加达', lat: -6.2088, lng: 106.8456, year: '2024', event: 'RIIZING DAY' },
+            { name: '韩国首尔终场', lat: 37.5665, lng: 126.9780, year: '2024', event: 'RIIZING DAY FINALE' },
+
+            // 2025-2026年 RIIZING LOUD
+            { name: '韩国首尔', lat: 37.5665, lng: 126.9780, year: '2025', event: 'RIIZING LOUD 起点' },
+            { name: '日本兵库神户', lat: 34.6901, lng: 135.1956, year: '2025', event: 'RIIZING LOUD' },
+            { name: '中国香港', lat: 22.3193, lng: 114.1694, year: '2025', event: 'RIIZING LOUD' },
+            { name: '日本埼玉', lat: 35.8569, lng: 139.6489, year: '2025', event: 'RIIZING LOUD' },
+            { name: '日本广岛', lat: 34.3853, lng: 132.4553, year: '2025', event: 'RIIZING LOUD' },
+            { name: '马来西亚吉隆坡', lat: 3.1390, lng: 101.6869, year: '2025', event: 'RIIZING LOUD' },
+            { name: '日本福冈', lat: 33.5902, lng: 130.4017, year: '2025', event: 'RIIZING LOUD' },
+            { name: '中国台北', lat: 25.0330, lng: 121.5654, year: '2025', event: 'RIIZING LOUD' },
+            { name: '日本东京', lat: 35.6762, lng: 139.6503, year: '2025', event: 'RIIZING LOUD' },
+            { name: '泰国曼谷', lat: 13.7563, lng: 100.5018, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国罗斯蒙特', lat: 41.9967, lng: -87.8756, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国纽约', lat: 40.7128, lng: -74.0060, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国华盛顿', lat: 38.9072, lng: -77.0369, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国达拉斯', lat: 32.7767, lng: -96.7970, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国西雅图', lat: 47.6062, lng: -122.3321, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国旧金山', lat: 37.7749, lng: -122.4194, year: '2025', event: 'RIIZING LOUD' },
+            { name: '美国洛杉矶', lat: 34.0522, lng: -118.2437, year: '2025', event: 'RIIZING LOUD' },
+            { name: '墨西哥墨西哥城', lat: 19.4326, lng: -99.1332, year: '2025', event: 'RIIZING LOUD' },
+            { name: '印度尼西亚雅加达', lat: -6.2088, lng: 106.8456, year: '2026', event: 'RIIZING LOUD' },
+            { name: '菲律宾马尼拉', lat: 14.5995, lng: 120.9842, year: '2026', event: 'RIIZING LOUD' },
+            { name: '新加坡', lat: 1.3521, lng: 103.8198, year: '2026', event: 'RIIZING LOUD' },
+            { name: '中国澳门', lat: 22.1987, lng: 113.5439, year: '2026', event: 'RIIZING LOUD' },
+            { name: '智利圣地亚哥', lat: -33.4489, lng: -70.6693, year: '2026', event: 'RIIZING LOUD' },
+            { name: '阿根廷布宜诺斯艾利斯', lat: -34.6118, lng: -58.3960, year: '2026', event: 'RIIZING LOUD 最终场' }
+        ];
+
+        // 隐藏便签内容
+        const hiddenNotes = [
+            "RIIZE的首次海外演出，激动人心的时刻！",
+            "东京场的应援真的太棒了！",
+            "洛杉矶的夕阳下，音乐格外动人",
+            "香港场的热情让人难忘",
+            "台北场的雨中也挡不住热情",
+            "马尼拉的夜晚星光璀璨",
+            "新加坡的热带风情与音乐完美融合",
+            "曼谷的炎热天气，火热的心",
+            "雅加达的欢呼声回荡在夜空中",
+            "首尔的最终场，泪目时刻"
+        ];
+
+        // 初始化函数
+        function init() {
+            loadGameState();
+            initLoadingScreen();
+            initThreeJS();
+        }
+
+        // 加载游戏状态
+        function loadGameState() {
+            const saved = localStorage.getItem('briizeGameState');
+            if (saved) {
+                gameState = JSON.parse(saved);
+                chestnutCount = gameState.chestnuts;
+                updateUI();
+            }
+        }
+
+        // 保存游戏状态
+        function saveGameState() {
+            localStorage.setItem('briizeGameState', JSON.stringify(gameState));
+        }
+
+        // 初始化加载屏幕
+        function initLoadingScreen() {
+            let progress = 0;
+            const progressFill = document.getElementById('loading-progress-fill');
+
+            const interval = setInterval(() => {
+                progress += Math.random() * 15;
+                if (progress >= 100) {
+                    progress = 100;
+                    clearInterval(interval);
+                    setTimeout(() => {
+                        document.getElementById('loading-screen').style.opacity = '0';
+                        setTimeout(() => {
+                            document.getElementById('loading-screen').style.display = 'none';
+                            document.getElementById('main-container').style.display = 'block';
+                        }, 800);
+                    }, 1000);
+                }
+                progressFill.style.width = progress + '%';
+            }, 200);
+        }
+
+        // 更新UI
+        function updateUI() {
+            document.getElementById('chestnut-count').textContent = chestnutCount;
+            document.getElementById('city-count').textContent = gameState.unlockedCities.length;
+        }
+
+        // 收集栗子
+        function collectChestnut(element) {
+            chestnutCount++;
+            gameState.chestnuts = chestnutCount;
+
+            // 粒子效果
+            createParticles(element);
+
+            // 10%概率解锁隐藏便签
+            if (Math.random() < 0.1) {
+                showRandomNote();
+            }
+
+            // 移除栗子
+            element.remove();
+
+            // 检查是否解锁新城市
+            checkCityUnlock();
+
+            updateUI();
+            saveGameState();
+        }
+
+        // 创建粒子效果
+        function createParticles(element) {
+            const rect = element.getBoundingClientRect();
+            for (let i = 0; i < 8; i++) {
+                const particle = document.createElement('div');
+                particle.style.position = 'fixed';
+                particle.style.left = rect.left + 'px';
+                particle.style.top = rect.top + 'px';
+                particle.style.width = '8px';
+                particle.style.height = '8px';
+                particle.style.background = '#FFD700';
+                particle.style.borderRadius = '50%';
+                particle.style.pointerEvents = 'none';
+                particle.style.zIndex = '1000';
+
+                const angle = (i / 8) * Math.PI * 2;
+                const distance = 50;
+                const duration = 1000;
+
+                particle.animate([
+                    { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+                    { transform: `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance}px) scale(0)`, opacity: 0 }
+                ], {
+                    duration: duration,
+                    easing: 'ease-out'
+                });
+
+                document.body.appendChild(particle);
+                setTimeout(() => particle.remove(), duration);
+            }
+        }
+
+        // 显示随机便签
+        function showRandomNote() {
+            const noteIndex = Math.floor(Math.random() * hiddenNotes.length);
+            document.getElementById('note-content').textContent = hiddenNotes[noteIndex];
+            document.getElementById('note-popup').style.display = 'block';
+        }
+
+        // 关闭便签弹窗
+        function closeNotePopup() {
+            document.getElementById('note-popup').style.display = 'none';
+        }
+
+        // 检查城市解锁
+        function checkCityUnlock() {
+            const shouldUnlock = Math.floor(chestnutCount / 5);
+            if (shouldUnlock > gameState.unlockedCities.length - 1 && shouldUnlock < cities.length) {
+                unlockCity(shouldUnlock);
+            }
+        }
+
+        // 解锁城市
+        function unlockCity(cityIndex) {
+            gameState.unlockedCities.push(cityIndex);
+
+            // 显示解锁通知
+            document.getElementById('unlock-city-name').textContent = cities[cityIndex].name;
+            const notification = document.getElementById('unlock-notification');
+            notification.style.display = 'block';
+
+            setTimeout(() => {
+                notification.style.display = 'none';
+                generateChestnuts(); // 在新城市生成栗子
+            }, 2000);
+
+            saveGameState();
+        }
+
+        // 生成栗子
+        function generateChestnuts() {
+            // 清除现有栗子
+            document.querySelectorAll('.chestnut').forEach(el => el.remove());
+
+            // 在每个已解锁城市附近生成栗子
+            gameState.unlockedCities.forEach(cityIndex => {
+                const city = cities[cityIndex];
+                const earthContainer = document.getElementById('earth-container');
+
+                // 在地球容器中随机位置生成栗子
+                for (let i = 0; i < 3; i++) {
+                    const chestnut = document.createElement('div');
+                    chestnut.className = 'chestnut';
+                    chestnut.style.left = (Math.random() * 80 + 10) + '%';
+                    chestnut.style.top = (Math.random() * 60 + 20) + '%';
+                    chestnut.onclick = function() { collectChestnut(this); };
+
+                    earthContainer.appendChild(chestnut);
+                }
+            });
+        }
+
+        // 初始化Three.js
+        function initThreeJS() {
+            const container = document.getElementById('earth-container');
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            // 创建场景
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000011);
+
+            // 创建相机
+            const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+            camera.position.z = 3;
+
+            // 创建渲染器
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // 创建地球
+            const geometry = new THREE.SphereGeometry(1, 64, 64);
+
+            // 使用简单的材质（因为没有纹理图片）
+            const material = new THREE.MeshPhongMaterial({
+                color: 0x2194ce,
+                specular: 0x333333,
+                shininess: 5,
+                flatShading: true
+            });
+
+            const earth = new THREE.Mesh(geometry, material);
+            scene.add(earth);
+
+            // 添加环境光
+            const ambientLight = new THREE.AmbientLight(0x333333);
+            scene.add(ambientLight);
+
+            // 添加定向光
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(5, 3, 5);
+            scene.add(directionalLight);
+
+            // 添加轨道控制器
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.rotateSpeed = 0.5;
+
+            // 创建城市标记
+            const cityMarkers = [];
+
+            cities.forEach((city, index) => {
+                const markerGeometry = new THREE.SphereGeometry(0.02, 16, 16);
+                const markerMaterial = new THREE.MeshBasicMaterial({
+                    color: gameState.unlockedCities.includes(index) ? 0xffd700 : 0x666666
+                });
+
+                const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+
+                // 将经纬度转换为3D坐标
+                const phi = (90 - city.lat) * (Math.PI / 180);
+                const theta = (city.lng + 180) * (Math.PI / 180);
+
+                const x = -1.01 * Math.sin(phi) * Math.cos(theta);
+                const y = 1.01 * Math.cos(phi);
+                const z = 1.01 * Math.sin(phi) * Math.sin(theta);
+
+                marker.position.set(x, y, z);
+                marker.userData = { cityIndex: index, cityName: city.name };
+                scene.add(marker);
+                cityMarkers.push(marker);
+            });
+
+            // 点击事件处理
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2();
+
+            function onMouseClick(event) {
+                mouse.x = (event.clientX / width) * 2 - 1;
+                mouse.y = -(event.clientY / height) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(cityMarkers);
+
+                if (intersects.length > 0) {
+                    const marker = intersects[0].object;
+                    const cityIndex = marker.userData.cityIndex;
+
+                    if (gameState.unlockedCities.includes(cityIndex)) {
+                        showCityDetail(cityIndex);
+                    }
+                }
+            }
+
+            renderer.domElement.addEventListener('click', onMouseClick);
+
+            // 动画循环
+            function animate() {
+                requestAnimationFrame(animate);
+
+                // 地球自转
+                earth.rotation.y += 0.001;
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            animate();
+
+            // 窗口大小调整
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // 初始生成栗子
+            generateChestnuts();
+        }
+
+        // 显示城市详情
+        function showCityDetail(cityIndex) {
+            const city = cities[cityIndex];
+            document.getElementById('detail-city-name').textContent = city.name;
+            document.getElementById('detail-info').innerHTML = `
+                <h2>${city.event}</h2>
+                <p>时间: ${city.year}年</p>
+                <p>地点: ${city.name}</p>
+            `;
+
+            // 生成示例照片网格
+            const photoGrid = document.getElementById('photo-grid');
+            photoGrid.innerHTML = '';
+
+            for (let i = 0; i < 6; i++) {
+                const photoItem = document.createElement('div');
+                photoItem.className = 'photo-item';
+                photoItem.innerHTML = `<img src="https://via.placeholder.com/200x200/FFD700/000000?text=RIIZE+${cityIndex+1}-${i+1}" alt="RIIZE演出照片">`;
+                photoGrid.appendChild(photoItem);
+            }
+
+            document.getElementById('detail-text').innerHTML = `
+                <h3>巡演回忆</h3>
+                <p>在${city.name}的${city.event}演出中，RIIZE带来了精彩的表演，现场气氛热烈，粉丝们热情高涨。</p>
+                <p>这次演出是RIIZE全球巡演的重要一站，见证了他们在国际舞台上的成长与进步。</p>
+            `;
+
+            // 如果是最终城市，显示特殊消息
+            if (cityIndex === cities.length - 1) {
+                const specialMessage = document.createElement('div');
+                specialMessage.innerHTML = '<p style="text-align: center; font-style: italic; margin-top: 30px; animation: float 2s ease-in-out infinite;">Thanks for exploring these memories. More places loading…</p>';
+                document.getElementById('detail-text').appendChild(specialMessage);
+            }
+
+            document.getElementById('city-detail').style.display = 'block';
+            document.getElementById('main-container').style.display = 'none';
+        }
+
+        // 返回主界面
+        function backToMain() {
+            document.getElementById('city-detail').style.display = 'none';
+            document.getElementById('main-container').style.display = 'block';
+        }
+
+        // 启动应用
+        init();
+    </script>
+</body>
+</html>
